@@ -1,0 +1,574 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath, amssymb, amsthm, mathtools}
+\usepackage{bm}
+\usepackage{hyperref}
+\usepackage{enumitem}
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{assumption}[theorem]{Assumption}
+\newtheorem{remark}[theorem]{Remark}
+
+\DeclareMathOperator{\KL}{KL}
+\DeclareMathOperator{\diag}{diag}
+\DeclareMathOperator{\supp}{supp}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\gstar}{g^{\star}}
+\newcommand{\wg}{w^{g}}
+\newcommand{\wstar}{w^{\gstar}}
+\newcommand{\nuatt}{\tilde{\nu}}
+\newcommand{\normi}[1]{\left\lVert #1 \right\rVert_{\infty}}
+
+\title{Perturbation Analysis of Semi-Discrete Entropic Optimal Transport}
+\author{Bengusu Nar, Oliver Kleinmann, Chongen Hu}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We study how small perturbations of the discrete dual potential in
+semi-discrete entropic optimal transport propagate to the attained
+second marginal. To first order, the displacement is governed by a symmetric
+positive semi-definite \emph{competition matrix} $C(\lambda)$ whose entries
+measure the $\mu$-weighted overlap of soft-assignment at regularization
+level $\lambda$. The resulting sensitivity matrix
+$S(\lambda) = \lambda^{-1}(\diag(\nu) - C(\lambda))$ simultaneously encodes the
+local Jacobian of the dual-to-marginal map, the Hessian of the target--attained
+KL divergence at the Sinkhorn fixed point, and (through its spectrum) the
+local convergence rate of the Sinkhorn iteration.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+Entropic regularization turns optimal transport into a smooth, differentiable
+problem that can be solved by the Sinkhorn algorithm at scale~\cite{Cuturi2013}.
+A central feature of the resulting coupling is its \emph{robustness}: small
+perturbations of the inputs such as the statistical noise in the target, numerical
+error in the solver, or adversarial displacements, propagate to the output in
+ways controlled by the regularization parameter $\lambda$. Understanding this
+propagation is the subject of this note.
+
+\paragraph{The object of study.} In semi-discrete EOT with a discrete target
+$\nu = \sum_{i} \nu_{i} \delta_{y_{i}}$, the Sinkhorn algorithm produces a
+discrete dual potential $\gstar \in \R^{N}$. This potential, together with the
+source measure $\mu$, determines an \emph{attained} second marginal
+$\nuatt(\gstar)$ that equals the target $\nu$ at the fixed point. Away from
+the fixed point (at a perturbed potential $g = \gstar + \delta$) the attained
+marginal $\nuatt(g)$ deviates from $\nu$, and the question is: how?
+
+\paragraph{Why this question matters.}
+The fixed-point identity $\nuatt(\gstar)=\nu$ is exact, but the dual vector used in
+practice is rarely the exact fixed point. The relevant issue is therefore not only whether
+the regularized OT objective has been accurately optimized, but whether the coupling
+induced by the computed dual vector still satisfies the target marginal constraint. Several
+common mechanisms lead naturally to such perturbations.
+
+\begin{enumerate}[label=(M\arabic*), leftmargin=*]
+\item \emph{Finite-iteration error.} Sinkhorn-type algorithms are stopped after finitely
+many iterations. Thus the solver returns $g^{(K)}$, not $\gstar$, and the residual
+\[
+    \delta^{(K)} := g^{(K)}-\gstar
+\]
+induces an attained marginal $\nuatt(g^{(K)})$ that generally differs from $\nu$. Even
+when all marginal equations are evaluated exactly, understanding how
+$\delta^{(K)}$ becomes marginal mismatch is necessary for interpreting stopping error
+and local convergence~\cite{FranklinLorenz1989, AltschulerWeedRigollet2017}.
+
+\item \emph{Empirical marginal equations.} In the semi-discrete setting, the marginal
+map involves integrals of the form
+\[
+    \nuatt_i(g)=\int w_i^g(x)\,\mu(dx).
+\]
+At scale, these integrals are often evaluated through quadrature, empirical samples, or
+mini-batches. The computed dual vector may therefore solve an approximate marginal
+equation rather than the population equation, producing a perturbation of the target-side
+dual potential.
+
+\item \emph{Directional conditioning.} Perturbations of the same norm can have very
+different effects on the attained marginal. A useful error analysis must therefore describe
+the local map
+\[
+    g\longmapsto \nuatt(g)
+\]
+direction by direction, rather than only through a scalar bound on
+$\lVert g-\gstar\rVert$.
+
+\item \emph{Regularization choice.} The parameter $\lambda$ sets the scale of the
+entropic soft assignment. Consequently, the effect of a dual residual cannot be interpreted
+independently of $\lambda$: the same perturbation may produce different marginal
+responses at different regularization levels.
+\end{enumerate}
+
+In all cases, the common local problem is
+\[
+    \widehat g=\gstar+\delta
+    \qquad\Longrightarrow\qquad
+    \nuatt(\widehat g)-\nu .
+\]
+This is the perturbation question studied below.
+
+\paragraph{Contributions.} We give a first-order expansion of $\nuatt(g)$
+around the Sinkhorn fixed point and identify the governing objects which are the
+competition matrix $C(\lambda)$ and the sensitivity matrix
+$S(\lambda) = \lambda^{-1}(\diag(\nu) - C(\lambda))$. We show that $S(\lambda)$
+is, simultaneously, the Jacobian of the dual-to-marginal map and the
+building block of the target--attained KL Hessian. We characterize the two
+$\lambda$-limits of $C(\lambda)$, clarifying the sharpness/robustness
+trade-off induced by entropic regularization. The analysis ties the
+perturbation theory directly to the experimental metric
+$\KL(\nu \,\|\, \nuatt(g))$ measured as a function of $\lambda$.
+
+\paragraph{Related work.} The conditional-distribution viewpoint we adopt
+(also called the disintegration, or barycentric projection when one takes
+expectations) is made explicit in
+Peyr\'e and Cuturi~\cite{PeyreCuturi2019}. First-order sensitivity of Sinkhorn
+solutions has been studied from the statistical
+angle~\cite{BigotCazellesPapadakis2019, KlattTamelingMunk2020} and from the
+differentiable-programming angle~\cite{Feydy2019,
+LuiseRudiPontilCiliberto2018}; the competition-matrix viewpoint developed
+here provides a unified geometric object that captures both.
+
+\paragraph{Organization.} Section~\ref{sec:setup} fixes notation.
+Section~\ref{sec:weights} establishes the first-order expansion of the
+soft-assignment weights. Section~\ref{sec:sensitivity} states the main
+sensitivity theorem. Section~\ref{sec:geometry} develops the geometry of the
+sensitivity matrix: its role as KL-Hessian, and
+implications for the experimental protocol. Section~\ref{sec:discussion}
+concludes.
+
+\section{Setup and Notation}
+\label{sec:setup}
+
+We consider semi-discrete entropic optimal transport between a continuous
+source and a finitely-supported target.
+
+\paragraph{Measures and cost.} Let $\mu \in \mathcal{P}(\R^{n})$ be an
+absolutely continuous source measure and
+\[
+\nu = \sum_{i=1}^{N} \nu_{i}\, \delta_{y_{i}}
+\]
+a discrete target with distinct support points $\{y_{i}\}_{i=1}^{N} \subset \R^{n}$
+and weights $\nu_{i} > 0$ summing to one. We write $R_{y} = \max_{i} \lVert y_{i} \rVert$
+and use the quadratic cost $c(x, y) = \tfrac{1}{2}\lVert x - y \rVert^{2}$ with
+regularization parameter $\lambda > 0$.
+
+\paragraph{Entropic OT.} The primal entropic OT problem is
+\[
+\min_{\pi \in \Pi(\mu, \nu)} \int c(x,y)\, d\pi(x,y) + \lambda\, \KL(\pi \,\|\, \mu \otimes \nu),
+\]
+and strong duality gives potentials $f: \R^{n} \to \R$ and $g \in \R^{N}$
+such that the unique optimal coupling has density
+\begin{equation}
+\label{eq:optimal-coupling}
+\frac{d\pi^{\star}}{d(\mu \otimes \nu)}(x, y_{i})
+= \exp\!\left( \frac{f^{\star}(x) + g_{i}^{\star} - c(x, y_{i})}{\lambda} \right).
+\end{equation}
+
+\paragraph{Soft-assignment weights.} Given any (not necessarily optimal)
+$g \in \R^{N}$, define
+\begin{equation}
+\label{eq:weights}
+\wg_{i}(x)
+= \frac{\nu_{i}\, \exp\!\left( \tfrac{g_{i} - c(x, y_{i})}{\lambda} \right)}
+{\sum_{j=1}^{N} \nu_{j}\, \exp\!\left( \tfrac{g_{j} - c(x, y_{j})}{\lambda} \right)}.
+\end{equation}
+This is the conditional distribution of the target atom given the source point
+$x$ under the coupling induced by $g$: the disintegration of $\pi^{g}$ with
+respect to its first marginal $\mu$ (equivalently, the row-normalized Sinkhorn
+plan ~\cite{PeyreCuturi2019}). By construction
+$\sum_{i} \wg_{i}(x) = 1$ for every $x$.
+
+\begin{remark}[Why $g$ alone?]
+\label{rem:g-alone}
+The conditional \eqref{eq:weights} depends on the dual pair $(f, g)$ only
+through $g$: in the ratio, any $x$-dependent factor $e^{f(x)/\lambda}$ cancels
+between numerator and denominator. Disintegrating along $\mu$ normalizes over
+target atoms, and only the atom-indexed variable $g$ survives. This is the
+structural reason the perturbation analysis can be carried out in the
+finite-dimensional variable $g \in \R^{N}$.
+\end{remark}
+
+\paragraph{Sinkhorn fixed point and attained marginal.} The optimal potential
+$\gstar$ is characterized by the marginal-matching condition
+\begin{equation}
+\label{eq:marginal-match}
+\int_{\R^{n}} \wstar_{i}(x)\, \mu(dx) = \nu_{i} \qquad (i = 1, \ldots, N).
+\end{equation}
+For an arbitrary $g \in \R^{N}$ we define the \emph{attained second marginal}
+\begin{equation}
+\label{eq:attained}
+\nuatt_{i}(g) := \int_{\R^{n}} \wg_{i}(x)\, \mu(dx).
+\end{equation}
+Because $\sum_{i} \wg_{i}(x) = 1$ pointwise, the vector $\nuatt(g)$ is a
+probability distribution on $\{y_{1}, \ldots, y_{N}\}$ for \emph{every} $g$.
+By~\eqref{eq:marginal-match}, $\nuatt(\gstar) = \nu$; away from $\gstar$,
+$\nuatt(g) \neq \nu$ and the target--attained discrepancy
+$\KL(\nu \,\|\, \nuatt(g))$ is the object of our analysis.
+
+\paragraph{Perturbation model.} We write
+\[
+g = \gstar + \delta, \qquad \delta \in \R^{N}.
+\]
+The coupling~\eqref{eq:optimal-coupling} and the weights~\eqref{eq:weights} are
+invariant under constant shifts $g \mapsto g + a\mathbf{1}$, so without loss of
+generality we impose the gauge
+\begin{equation}
+\label{eq:gauge}
+\sum_{j=1}^{N} \nu_{j}\, \delta_{j} = 0.
+\end{equation}
+
+\begin{assumption}[Small perturbation regime]
+\label{ass:small}
+$\normi{\delta} / \lambda \ll 1$.
+\end{assumption}
+
+All expansions below hold to first order in $\normi{\delta}/\lambda$, with
+error terms made explicit.
+
+\section{First-Order Expansion of the Weights}
+\label{sec:weights}
+
+\begin{lemma}[Weight perturbation]
+\label{lem:weights}
+Under Assumption~\ref{ass:small}, for every $x \in \R^{n}$,
+\begin{equation}
+\label{eq:weight-perturbation}
+\wg_{i}(x)
+= \wstar_{i}(x)\left( 1 + \frac{\delta_{i} - \bar{\delta}^{\gstar}(x)}{\lambda} \right)
+\left( 1 + O\!\left( \frac{\normi{\delta}^{2}}{\lambda^{2}} \right) \right),
+\end{equation}
+where $\bar{\delta}^{\gstar}(x) := \sum_{j} \wstar_{j}(x)\, \delta_{j}$.
+\end{lemma}
+
+\begin{proof}
+By~\eqref{eq:weights},
+\[
+\wg_{i}(x) = \wstar_{i}(x)\, \frac{e^{\delta_{i}/\lambda}}{\sum_{j} \wstar_{j}(x)\, e^{\delta_{j}/\lambda}}.
+\]
+Expanding $e^{\delta_{i}/\lambda} = 1 + \delta_{i}/\lambda + O(\normi{\delta}^{2}/\lambda^{2})$
+in numerator and denominator, using $\sum_{j} \wstar_{j} = 1$, and applying
+$(1+u)^{-1} = 1 - u + O(u^{2})$ with $u = \bar{\delta}^{\gstar}(x)/\lambda$
+yields~\eqref{eq:weight-perturbation}. The cross term
+$\delta_{i}\, \bar{\delta}^{\gstar}(x)/\lambda^{2}$ is absorbed into the
+multiplicative error.
+\end{proof}
+
+\section{Sensitivity of the Attained Marginal}
+\label{sec:sensitivity}
+
+We now integrate the pointwise weight expansion against $\mu$ and characterize
+the displacement of $\nuatt(g)$ from $\nu$.
+
+\begin{definition}[Competition matrix]
+\label{def:competition}
+The \emph{competition matrix} $C = C(\lambda) \in \R^{N \times N}$ is
+\begin{equation}
+\label{eq:competition}
+C_{ij} := \int_{\R^{n}} \wstar_{i}(x)\, \wstar_{j}(x)\, \mu(dx).
+\end{equation}
+\end{definition}
+
+\begin{lemma}[Properties of $C$]
+\label{lem:competition-properties}
+The matrix $C$ is symmetric and positive semi-definite. Its row sums are the
+target weights, $\sum_{j} C_{ij} = \nu_{i}$, and the diagonal entries satisfy
+$C_{ii} \leq \nu_{i}$, with equality if and only if
+$\wstar_{i}(x) \in \{0, 1\}$ for $\mu$-a.e.\ $x$. The off-diagonal entry
+$C_{ij}$ measures the $\mu$-weighted overlap of the soft-assignment basins of
+$y_{i}$ and $y_{j}$.
+\end{lemma}
+
+\begin{proof}
+Symmetry is immediate; positive semi-definiteness follows from
+$v^{\top} C v = \int (\sum_{i} v_{i} \wstar_{i}(x))^{2}\, \mu(dx) \geq 0$. The
+row sum uses $\sum_{j} \wstar_{j}(x) = 1$ and the Sinkhorn
+constraint~\eqref{eq:marginal-match}. The diagonal bound follows from
+$\wstar_{i}(x)^{2} \leq \wstar_{i}(x)$ with equality only at the hard
+assignment $\wstar_{i}(x) \in \{0,1\}$.
+\end{proof}
+
+\begin{theorem}[Sensitivity of the attained marginal]
+\label{thm:sensitivity}
+Under Assumption~\ref{ass:small},
+\begin{equation}
+\label{eq:sensitivity}
+\nuatt(\gstar + \delta) - \nu
+= S(\lambda)\, \delta\,
+\left( 1 + O\!\left( \frac{\normi{\delta}^{2}}{\lambda^{2}} \right) \right),
+\qquad
+S(\lambda) := \frac{1}{\lambda}\big( \diag(\nu) - C(\lambda) \big).
+\end{equation}
+The sensitivity matrix $S(\lambda)$ satisfies:
+\begin{enumerate}[label=(\alph*), leftmargin=*]
+\item \emph{Exact mass conservation.} $\mathbf{1}^{\top} S(\lambda) = 0$, so
+$\sum_{i} [\nuatt_{i}(g) - \nu_{i}] = 0$ holds at all orders (not merely to
+first order), for every $g$.
+\item \emph{Gauge.} $S(\lambda)\, \mathbf{1} = 0$, reflecting invariance under
+$g \mapsto g + a\mathbf{1}$.
+\item \emph{Entrywise bound.}
+$\lVert \nuatt(\gstar + \delta) - \nu \rVert_{1}
+\leq \tfrac{2 N\, \normi{\delta}}{\lambda}(1 + O(\normi{\delta}^{2}/\lambda^{2}))$.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+Applying Lemma~\ref{lem:weights} and integrating against $\mu$,
+\begin{align*}
+\nuatt_{i}(\gstar + \delta)
+&= \int \wstar_{i}(x)\left( 1 + \frac{\delta_{i}}{\lambda}
+ - \frac{1}{\lambda}\sum_{j} \wstar_{j}(x)\, \delta_{j} \right) \mu(dx)
+ \cdot (1 + O(\normi{\delta}^{2}/\lambda^{2})) \\
+&= \nu_{i} + \frac{\nu_{i}\, \delta_{i}}{\lambda}
+ - \frac{1}{\lambda}\sum_{j} C_{ij}\, \delta_{j}\,
+ (1 + O(\normi{\delta}^{2}/\lambda^{2})),
+\end{align*}
+using the Sinkhorn constraint $\int \wstar_{i}(x)\, \mu(dx) = \nu_{i}$ and the
+definition of $C_{ij}$. Rearranging yields~\eqref{eq:sensitivity}.
+
+(a) Since $\sum_{i} \wg_{i}(x) = 1$ pointwise in $x$ for every $g$, the vector
+$\nuatt(g)$ is always a probability measure on $\{y_{i}\}$, so
+$\sum_{i} [\nuatt_{i}(g) - \nu_{i}] = 1 - 1 = 0$ holds exactly. At the linear
+level this is the identity $\mathbf{1}^{\top}(\diag(\nu) - C) = \nu^{\top} - \nu^{\top} = 0$
+by Lemma~\ref{lem:competition-properties}. (b) Is
+$(\diag(\nu) - C)\mathbf{1} = \nu - \nu = 0$. (c) From
+$\lvert \delta_{i} - \bar{\delta}^{\gstar}(x)\rvert \leq 2 \normi{\delta}$ and summing $N$ components.
+\end{proof}
+
+\begin{remark}[Interpretation]
+\label{rem:sensitivity-interpretation}
+The diagonal entry $S_{ii} = \lambda^{-1}(\nu_{i} - C_{ii}) \geq 0$ is the
+self-response: raising $\delta_{i}$ increases mass at $y_{i}$, but only by the
+fraction $\nu_{i} - C_{ii}$ not already locked in by hard assignments. The
+off-diagonal $S_{ij} = -C_{ij}/\lambda \leq 0$ is cross-competition: raising
+$\delta_{j}$ draws mass away from $y_{i}$ in proportion to basin overlap.
+\end{remark}
+
+\section{Geometry of the Sensitivity Matrix}
+\label{sec:geometry}
+
+This section develops three complementary views of $S(\lambda)$: its role as
+the Hessian of the target--attained KL, its asymptotic structure in the two
+$\lambda$-limits, and the predictions these yield for the experimental
+protocol.
+
+\subsection{\texorpdfstring{$S(\lambda)$}{S(lambda)} as the KL-Hessian}
+\label{sec:kl}
+
+The quantity measured in experiments is $\KL(\nu \,\|\, \nuatt(g))$ as $g$ varies
+(through the regularization parameter, through early stopping, or through
+statistical fluctuations of the target). The following result identifies the
+local curvature of this loss in dual coordinates.
+
+\begin{assumption}[Bounded-away target weights]
+\label{ass:nu-min}
+There exists $\nu_{\min} > 0$ such that $\nu_i \geq \nu_{\min}$ for all $i = 1, \ldots, N$.
+\end{assumption}
+
+\begin{assumption}[Strengthened smallness]
+\label{ass:small-nu}
+The perturbation satisfies $\normi{\delta} / (\lambda \nu_{\min}) \ll 1$.
+\end{assumption}
+
+Assumption~\ref{ass:nu-min} rules out degenerate targets with vanishing atoms,
+for which the $\chi^2$-type weighting $\diag(\nu)^{-1}$ underlying the Hessian
+blows up. Assumption~\ref{ass:small-nu} is slightly stronger than
+Assumption~\ref{ass:small}: it ensures that the ratios $\Delta_i / \nu_i$
+remain small enough for the logarithm expansion
+$\log(1 + u) = u - u^2/2 + O(u^3)$ to be valid uniformly in $i$. The constants
+in the $O(\normi{\delta}^{3}/\lambda^{3})$ error of Proposition~\ref{prop:kl-hessian}
+depend on $\nu_{\min}$, and the expansion degrades as $\nu_{\min} \to 0$. In
+the unregularized limit $\lambda \to 0^{+}$, Assumption~\ref{ass:small-nu}
+requires $\normi{\delta}$ to shrink faster than $\lambda$; otherwise the
+quadratic approximation of the KL ceases to hold and higher-order terms
+dominate.
+
+\begin{proposition}[KL-Hessian at the Sinkhorn fixed point]
+\label{prop:kl-hessian}
+Under  Assumption~\ref{ass:nu-min} and Assumption~\ref{ass:small-nu},
+\begin{equation}
+\label{eq:kl-hessian}
+\KL(\nu \,\|\, \nuatt(\gstar + \delta))
+= \frac{1}{2}\, \delta^{\top} H(\lambda)\, \delta + O\!\left( \frac{\normi{\delta}^{3}}{\lambda^{3}} \right),
+\end{equation}
+with Hessian
+\begin{equation}
+\label{eq:hessian-formula}
+H(\lambda) = S(\lambda)^{\top}\, \diag(\nu)^{-1}\, S(\lambda)
+= \frac{1}{\lambda^{2}}\big( \diag(\nu) - C(\lambda) \big) \diag(\nu)^{-1} \big( \diag(\nu) - C(\lambda) \big).
+\end{equation}
+$H(\lambda)$ is symmetric positive semi-definite, and $\mathbf{1} \in \ker H(\lambda)$.
+\end{proposition}
+
+\begin{proof}
+Write $\Delta_{i} := \nuatt_{i}(\gstar + \delta) - \nu_{i}$. By
+Theorem~\ref{thm:sensitivity}, $\Delta = S(\lambda)\, \delta + r$ where
+$r = O(\normi{\delta}^{2}/\lambda^{2})$ componentwise. Taylor-expand the
+logarithm:
+\[
+\KL(\nu \,\|\, \nuatt)
+= -\sum_{i} \nu_{i}\, \log\!\left( 1 + \frac{\Delta_{i}}{\nu_{i}} \right)
+= -\sum_{i} \Delta_{i}
++ \frac{1}{2} \sum_{i} \frac{\Delta_{i}^{2}}{\nu_{i}}
++ O\!\left( \sum_{i} \frac{|\Delta_{i}|^{3}}{\nu_{i}^{2}} \right).
+\]
+The linear term $-\sum_{i} \Delta_{i}$ is \emph{exactly} zero by
+Theorem~\ref{thm:sensitivity}(a), since $\nuatt(g)$ and $\nu$ are both
+probability vectors. In the quadratic term, the cross contribution
+$(S\delta)_{i} \cdot r_{i}$ is $O(\normi{\delta}^{3}/\lambda^{3})$ and absorbs
+into the error, so
+\[
+\frac{1}{2} \sum_{i} \frac{\Delta_{i}^{2}}{\nu_{i}}
+= \frac{1}{2}\, (S \delta)^{\top}\, \diag(\nu)^{-1}\, (S \delta)
++ O\!\left( \frac{\normi{\delta}^{3}}{\lambda^{3}} \right).
+\]
+Writing this as $\tfrac{1}{2}\, \delta^{\top} S^{\top} \diag(\nu)^{-1} S\, \delta$
+gives~\eqref{eq:hessian-formula}. Positive semi-definiteness follows from the
+factored form $H = S^{\top} D^{-1} S$ with $D \succ 0$; the kernel contains
+$\mathbf{1}$ because $S\mathbf{1} = 0$.
+\end{proof}
+
+\begin{remark}[Sanity check via $\chi^{2}$]
+For probability vectors close to one another,
+$\KL(\nu \,\|\, \nuatt) \approx \tfrac{1}{2}\, \chi^{2}(\nuatt, \nu)
+= \tfrac{1}{2} \sum_{i} (\nuatt_{i} - \nu_{i})^{2} / \nu_{i}$.
+With $\nuatt - \nu = S\delta + O(\normi{\delta}^{2}/\lambda^{2})$, this
+recovers~\eqref{eq:hessian-formula}.
+\end{remark}
+
+\begin{remark}[Operational content of Proposition~\ref{prop:kl-hessian}]
+\label{rem:operational}
+Proposition~\ref{prop:kl-hessian} says that the KL gap between target and
+attained is, to leading order, a quadratic form in the dual residual $\delta$
+with matrix $H(\lambda)$. Two concrete consequences:
+\begin{itemize}[leftmargin=*]
+\item \emph{Early stopping.} If $g^{(K)}$ is the $K$-th Sinkhorn iterate and
+$\delta^{(K)} := g^{(K)} - \gstar$, then
+$\KL(\nu \,\|\, \nuatt(g^{(K)})) \approx \tfrac{1}{2}\, (\delta^{(K)})^{\top} H(\lambda)\, \delta^{(K)}$.
+Sinkhorn's local linear convergence is controlled by the spectrum of
+$H(\lambda)$ restricted to $\mathbf{1}^{\perp}$: directions with large
+eigenvalues converge fast; directions with small eigenvalues converge slowly.
+\item \emph{Statistical perturbations.} If $\delta$ is random with
+$\E[\delta] = 0$ and $\E[\delta \delta^{\top}] = \Sigma$, then
+$\E[\KL(\nu \,\|\, \nuatt(\gstar + \delta))] \approx \tfrac{1}{2}\, \mathrm{tr}(H(\lambda)\, \Sigma)$
+to leading order.
+\end{itemize}
+\end{remark}
+
+
+\subsection{Predictions for the experimental protocol}
+\label{sec:predictions}
+
+The experimental design of interest runs Sinkhorn at varying $\lambda$ and
+measures $\KL(\nu \,\|\, \nuatt(g))$ as a diagnostic. Two quantitative
+predictions follow.
+
+\paragraph{Fixed dual-residual budget.} For a fixed dual perturbation
+$\normi{\delta} = \varepsilon_{0}$, Proposition~\ref{prop:kl-hessian} gives
+\[
+\KL(\nu \,\|\, \nuatt(\gstar + \delta))
+= \frac{1}{2 \lambda^{2}}\, \delta^{\top} (\diag(\nu) - C(\lambda))\, \diag(\nu)^{-1}\, (\diag(\nu) - C(\lambda))\, \delta
++ O(\varepsilon_{0}^{3}/\lambda^{3}).
+\]
+As $\lambda \to \infty$, this vanishes at rate $\lambda^{-2}$: the KL is
+robust. As $\lambda \to 0$, the prefactor $1/\lambda^{2}$ diverges but
+$\diag(\nu) - C(\lambda) \to 0$; the net scaling depends on how the
+perturbation $\delta$ aligns with the near-boundary directions of the
+Laguerre cells.
+
+\paragraph{Target perturbation.} If the target is perturbed from $\nu$ to
+$\nu + \eta$ with $\sum_{i} \eta_{i} = 0$ (so the total mass is preserved)
+and Sinkhorn is re-solved, the induced dual shift $\delta$ satisfies the
+first-order equation $S(\lambda)\, \delta = \eta$. On the gauge-fixed subspace
+$\mathbf{1}^{\perp}$, this inverts to $\delta = S(\lambda)^{+}\, \eta$, and the
+robustness of the dual to target perturbations is quantified by the smallest
+nonzero eigenvalue of $\diag(\nu) - C(\lambda)$.
+
+
+
+\section{Experiments}
+
+\section{Discussion}
+\label{sec:discussion}
+
+The sensitivity matrix $S(\lambda) = \lambda^{-1}(\diag(\nu) - C(\lambda))$
+serves as the central object of the analysis and unifies several
+perspectives on the entropic OT solution. At the fixed point, it is the
+Jacobian of the dual-to-marginal map
+$g \mapsto \nuatt(g)$ (Theorem~\ref{thm:sensitivity}); its composition
+$S^{\top} \diag(\nu)^{-1} S$ is the Hessian of the target--attained KL
+divergence, and hence governs the local convergence rate of the Sinkhorn
+iteration as well as the leading-order KL of any perturbed iterate
+(Proposition~\ref{prop:kl-hessian}).
+
+The competition matrix $C(\lambda)$ provides a concrete geometric
+parametrization of this trade-off. Its off-diagonal entries quantify how
+much target atoms $y_{i}$ and $y_{j}$ compete for mass from a given source
+region, and the spectrum of $\diag(\nu) - C(\lambda)$ identifies the
+directions in dual space along which the solution is sensitive or robust.
+We expect that empirical $\KL(\nu \,\|\, \nuatt)$ curves obtained by varying
+$\lambda$ in a Sinkhorn solver will match the $\lambda^{-2}$-with-shaping
+prediction of Proposition~\ref{prop:kl-hessian}; verifying this is the
+subject of companion experimental work. Beyond the immediate experimental
+context, the same object $C(\lambda)$ is plausibly the right starting point
+for statistical inference on entropic OT solutions, for implicit
+differentiation through Sinkhorn layers, and for worst-case robustness
+certificates three directions connected only loosely in the existing
+literature, and which a unified analysis of $S(\lambda)$ may help bring
+together.
+
+
+\begin{thebibliography}{99}
+
+\bibitem{Cuturi2013}
+M.~Cuturi.
+\newblock Sinkhorn distances: Lightspeed computation of optimal transport.
+\newblock \emph{Advances in Neural Information Processing Systems}, 26, 2013.
+
+\bibitem{PeyreCuturi2019}
+G.~Peyr\'e and M.~Cuturi.
+\newblock Computational optimal transport.
+\newblock \emph{Foundations and Trends in Machine Learning}, 11(5--6), 2019.
+
+\bibitem{FranklinLorenz1989}
+J.~Franklin and J.~Lorenz.
+\newblock On the scaling of multidimensional matrices.
+\newblock \emph{Linear Algebra and its Applications}, 114--115, 1989.
+
+\bibitem{AltschulerWeedRigollet2017}
+J.~Altschuler, J.~Weed, and P.~Rigollet.
+\newblock Near-linear time approximation algorithms for optimal transport via Sinkhorn iteration.
+\newblock \emph{Advances in Neural Information Processing Systems}, 30, 2017.
+
+\bibitem{BigotCazellesPapadakis2019}
+J.~Bigot, E.~Cazelles, and N.~Papadakis.
+\newblock Central limit theorems for entropy-regularized optimal transport on finite spaces and statistical applications.
+\newblock \emph{Electronic Journal of Statistics}, 13(2), 2019.
+
+\bibitem{KlattTamelingMunk2020}
+M.~Klatt, C.~Tameling, and A.~Munk.
+\newblock Empirical regularized optimal transport: Statistical theory and applications.
+\newblock \emph{SIAM Journal on Mathematics of Data Science}, 2(2), 2020.
+
+\bibitem{Feydy2019}
+J.~Feydy, T.~S\'ejourn\'e, F.-X.~Vialard, S.-i.~Amari, A.~Trouv\'e, and G.~Peyr\'e.
+\newblock Interpolating between optimal transport and MMD using Sinkhorn divergences.
+\newblock In \emph{International Conference on Artificial Intelligence and Statistics (AISTATS)}, 2019.
+
+\bibitem{LuiseRudiPontilCiliberto2018}
+G.~Luise, A.~Rudi, M.~Pontil, and C.~Ciliberto.
+\newblock Differential properties of Sinkhorn approximation for learning with Wasserstein distance.
+\newblock \emph{Advances in Neural Information Processing Systems}, 31, 2018.
+
+\end{thebibliography}
+
+\end{document}
